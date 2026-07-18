@@ -133,6 +133,44 @@ def _list_block(value: Any, is_excluded: bool = False) -> dict[str, Any]:
     return {"list": items, "is_excluded": is_excluded}
 
 
+def _normalize_date(value: str) -> str:
+    """Normalize a date string to the dd/MM/YYYY format PropellerAds expects.
+
+    The API rejects ISO dates (YYYY-MM-DD) with a 400, but LLM callers pass
+    them constantly. Accept ISO (with optional time suffix) and dd/MM/YYYY,
+    always return dd/MM/YYYY.
+    """
+    v = value.strip()
+    date_part, _, _time = v.partition(" ")
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y"):
+        try:
+            return datetime.strptime(date_part, fmt).strftime("%d/%m/%Y")
+        except ValueError:
+            continue
+    return v  # unknown shape - let the API report it
+
+
+def _check_capping(args: dict[str, Any]) -> str | None:
+    """Guard against the hours-vs-seconds capping mistake.
+
+    `capping` is a window in SECONDS. Callers (humans and LLMs) repeatedly
+    pass hours (e.g. 24 meaning 1/day), which the API accepts silently and
+    turns into a 24-SECOND window (ads blasted every 24s). Reject anything
+    that looks like an hours value.
+    """
+    capping = args.get("capping")
+    if capping is not None and 0 < capping < 3600:
+        return (
+            f"REFUSED: capping={capping} looks like an HOURS value, but the "
+            "PropellerAds API interprets capping as a window in SECONDS. "
+            f"capping={capping} would show ads every {capping} seconds. "
+            "For 1 impression per 24h use frequency=1 capping=86400. "
+            "If you truly want a sub-hour window, pass it in seconds "
+            "explicitly (minimum accepted here: 3600)."
+        )
+    return None
+
+
 def _build_campaign_payload(args: dict[str, Any]) -> dict[str, Any]:
     """Build the POST /adv/campaigns body from friendly args.
 
@@ -150,6 +188,7 @@ def _build_campaign_payload(args: dict[str, Any]) -> dict[str, Any]:
 
     countries = [c.lower() for c in args.get("countries", [])]
     targeting: dict[str, Any] = {}
+
     if countries:
         targeting["country"] = {"list": countries, "is_excluded": False}
 
@@ -185,7 +224,7 @@ def _build_campaign_payload(args: dict[str, Any]) -> dict[str, Any]:
         "rate_model": args["rate_model"],
         "target_url": args["target_url"],
         "status": args.get("status", 1),
-        "started_at": args["started_at"],
+        "started_at": _normalize_date(args["started_at"]),
         "timezone": args.get("timezone", -5),
         "targeting": targeting,
     }
@@ -200,6 +239,8 @@ def _build_campaign_payload(args: dict[str, Any]) -> dict[str, Any]:
               "expired_at", "allow_zone_update", "cpa_goal_slice_budget"):
         if args.get(k) is not None:
             campaign_data[k] = args[k]
+    if campaign_data.get("expired_at"):
+        campaign_data["expired_at"] = _normalize_date(campaign_data["expired_at"])
 
     if args.get("cpa_goal_bid") is not None:
         campaign_data["cpa_goal_bid"] = args["cpa_goal_bid"]
@@ -303,8 +344,8 @@ TOOLS = [
                     "items": {"type": "object"},
                     "description": "Advanced: explicit per-country rate rows [{amount, countries:[...]}]. Overrides `bid`.",
                 },
-                "started_at": {"type": "string", "description": "Start date in dd/MM/YYYY format"},
-                "expired_at": {"type": "string", "description": "End date in dd/MM/YYYY format (optional)"},
+                "started_at": {"type": "string", "description": "Start date in dd/MM/YYYY format (ISO YYYY-MM-DD also accepted; auto-converted, since the API 400s on raw ISO)"},
+                "expired_at": {"type": "string", "description": "End date in dd/MM/YYYY format (optional; ISO YYYY-MM-DD auto-converted)"},
                 "daily_amount": {"type": "number", "description": "Daily budget cap in USD (Push CPC min $10)"},
                 "total_amount": {"type": "number", "description": "Total budget cap in USD (must exceed daily)"},
                 "cpa_goal_bid": {"type": "number", "description": "Target CPA in dollars (sets cpa_goal_status=true)"},
@@ -352,7 +393,7 @@ TOOLS = [
                 "campaign_id": {"type": "integer", "description": "Campaign ID"},
                 "name": {"type": "string", "description": "New campaign name"},
                 "frequency": {"type": "integer", "description": "Impressions per user per capping window"},
-                "capping": {"type": "integer", "description": "Frequency-cap window in hours (e.g. 24)"},
+                "capping": {"type": "integer", "description": "Frequency-cap window in SECONDS, not hours (86400 = 24h). Passing 24 here would mean one ad every 24 SECONDS."},
                 "limit_daily_amount": {"type": "number", "description": "New daily budget cap in USD"},
                 "limit_total_amount": {"type": "number", "description": "New total budget cap in USD"},
             },
@@ -1028,6 +1069,9 @@ async def handle_tool(
         return f"# Campaign Details\n\n```json\n{json.dumps(campaign, indent=2)}\n```"
 
     elif name == "create_campaign":
+        capping_err = _check_capping(args)
+        if capping_err:
+            return capping_err
         campaign_data = _build_campaign_payload(args)
         if args.get("dry_run"):
             return (
@@ -1039,6 +1083,9 @@ async def handle_tool(
         return f"Campaign created (draft unless status=2).\n\n```json\n{json.dumps(result, indent=2)}\n```"
 
     elif name == "update_campaign":
+        capping_err = _check_capping(args)
+        if capping_err:
+            return capping_err
         campaign_id = args.pop("campaign_id")
         updates = {k: v for k, v in args.items() if v is not None}
         result = client.update_campaign(campaign_id, updates)

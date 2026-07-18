@@ -291,6 +291,15 @@ For bugs and feature requests, please [open an issue](https://github.com/JanNaft
 
 ---
 
+## Known API gotchas
+
+Learned the hard way; the server now guards against both:
+
+- **`capping` is in SECONDS, not hours.** The dashboard shows a window in hours, but the API field is seconds. `frequency=1, capping=24` means one ad every **24 seconds**, not one per day — the API accepts it silently and blasts users. For 1/24h use `frequency=1, capping=86400`. The server rejects `0 < capping < 3600` as an almost-certain hours-value mistake.
+- **`started_at` / `expired_at` must be `dd/MM/YYYY`.** ISO `YYYY-MM-DD` gets a 400 from the API. The server auto-converts ISO input to `dd/MM/YYYY` in `create_campaign`.
+
+---
+
 ## Author
 
 **Jan Naftanaila** -- Media Buyer & AI Automation Specialist
