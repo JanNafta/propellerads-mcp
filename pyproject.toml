@@ -5,16 +5,16 @@ build-backend = "hatchling.build"
 [project]
 name = "propellerads-mcp"
 version = "1.0.0"
-description = "MCP (Model Context Protocol) server for PropellerAds - Democratizing programmatic advertising with AI"
+description = "MCP server for PropellerAds: let AI assistants run, analyze and optimize push and pop campaigns"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
 authors = [
-    { name = "Jann Afta", email = "contact@jannafta.com" }
+    { name = "Jan Nafta", email = "hello@digitalnafta.com" }
 ]
 keywords = [
     "propellerads", "mcp", "programmatic", "dsp", "ssp", "adtech", "adops",
-    "performance", "igaming", "media-buying", "rtb", "mmp", "voluum"
+    "performance", "media-buying", "user-acquisition", "push-ads", "rtb", "mmp", "voluum"
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -26,7 +26,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
 ]
 dependencies = [
-    "mcp>=1.0.0",
+    "mcp>=1.0.0,<2",
     "httpx>=0.25.0",
     "pydantic>=2.0.0",
     "python-dotenv>=1.0.0",
@@ -36,7 +36,7 @@ dependencies = [
 Homepage = "https://github.com/JanNafta/propellerads-mcp"
 Documentation = "https://github.com/JanNafta/propellerads-mcp#readme"
 Repository = "https://github.com/JanNafta/propellerads-mcp"
-Author = "https://www.jannafta.com/ia"
+Author = "https://jannafta.com"
 LinkedIn = "https://www.linkedin.com/in/jannafta-programmatic-performance-dsp-ssp-rtb/"
 
 [project.scripts]
