@@ -15,7 +15,7 @@ Connect **Claude** (or any MCP client) to the **PropellerAds** advertiser API an
 
 </div>
 
-> **Known issue (December 2026).** Several calls, including start, stop, edit, zone lists and some statistics parameters, need an update to match the current v5 API and may fail. A fix is in progress. PropellerAds also has an official connector: https://propellerads.com/mcp-connector/
+> **Version 1.1.** Every call now uses a method, route and parameters from the public [v5 specification](https://ssp-api.propellerads.com/v5/docs/adv/specs.yaml) as read on December 28, 2026, and the tests check it without touching the network. I have not run this version against a live account yet, so try it with read tools and one small draft campaign first. PropellerAds also has an official connector: https://propellerads.com/mcp-connector/
 
 ---
 
@@ -50,7 +50,7 @@ Pull performance reports, compare two periods, find zones that spend without con
 
 ## Available Tools
 
-21 tools in five groups.
+42 tools. The 21 below were there in version 1.0. The ones added in 1.1 come after them.
 
 ### Campaign Management
 
@@ -58,13 +58,13 @@ Pull performance reports, compare two periods, find zones that spend without con
 |------|-------------|-------------------|
 | `list_campaigns` | List all campaigns with optional filters | None |
 | `get_campaign_details` | Get complete campaign info (targeting, creatives, settings) | `campaign_id` |
-| `create_campaign` | Create a new advertising campaign | `name`, `ad_format`, `countries`, `daily_budget`, `bid`, `target_url` |
-| `update_campaign` | Change name, daily or total budget, bid or status | `campaign_id` |
+| `create_campaign` | Create a campaign, as a draft by default. `dry_run: true` shows the payload and sends nothing | `name`, `rate_model`, `target_url`, `started_at`, plus `format`, `countries` and `bid` |
+| `update_campaign` | Change name, daily or total budget cap, frequency or capping | `campaign_id` |
 | `start_campaigns` | Activate one or more paused campaigns | `campaign_ids` |
 | `stop_campaigns` | Pause one or more active campaigns | `campaign_ids` |
-| `clone_campaign` | Duplicate an existing campaign | `campaign_id` |
+| `clone_campaign` | Duplicate an existing campaign. The copy is a draft | `campaign_id` |
 
-**Filters for `list_campaigns`:** `status` (active, paused, pending, rejected), `ad_format` (push, onclick, interstitial, in-page-push), `name` (partial match)
+**Filters for `list_campaigns`:** `status` (draft, pending, rejected, ready, active, paused, stopped, completed), `ad_format` (push, in-page-push, onclick, survey, telegram), `name` (partial match)
 
 ### Statistics and Analytics
 
@@ -100,7 +100,28 @@ Pull performance reports, compare two periods, find zones that spend without con
 |------|-------------|-------------------|
 | `get_balance` | Check current account balance | None |
 | `get_available_countries` | List all countries available for targeting | None |
-| `get_ad_formats` | List available ad formats (push, onclick, etc.) | None |
+| `get_ad_formats` | List the ad formats `create_campaign` supports | None |
+
+### Added in 1.1
+
+| Group | Tools |
+|-------|-------|
+| Bids | `get_campaign_rates`, `get_campaigns_rates`, `set_campaign_rate`, `get_zone_rates`, `set_zone_rate`, `delete_zone_rate` |
+| Creatives | `list_creatives`, `create_creative`, `update_creative`, `start_creatives`, `stop_creatives` |
+| Targeting | `get_campaign_targeting`, `set_campaign_targeting`, `set_sub_zone_targeting`, `set_sub_zone_other`, `get_targeting_options`, `list_collection_types`, `get_zone_groups`, `get_zone_group` |
+| Other | `update_campaign_url` (sends the campaign back to moderation), `query_statistics` (filters and sorting on the server) |
+
+`set_campaign_rate`, `set_campaign_targeting` and `set_sub_zone_other` replace what is there. Read the current values first.
+
+### Two things to know about the API
+
+- **`capping` is in seconds, not hours.** `frequency: 1, capping: 24` means one ad every 24 seconds. For one a day, use `capping: 86400`. The server refuses values under 3600.
+- **`started_at` and `expired_at` go to the API as `dd/MM/YYYY`.** You can write `YYYY-MM-DD` and the server converts it.
+
+### Moving from 1.0
+
+- `create_campaign`: `ad_format` is now `format`, `bid_model` is `rate_model`, `daily_budget` and `total_budget` are `daily_amount` and `total_amount`, and `started_at` is required.
+- `update_campaign`: `daily_budget` and `total_budget` are now `limit_daily_amount` and `limit_total_amount`. Bids go through `set_campaign_rate`, and status through `start_campaigns` and `stop_campaigns`.
 
 ---
 
@@ -262,6 +283,7 @@ propellerads-mcp/
 │       ├── __main__.py       # Module entry point (python -m)
 │       ├── client.py         # PropellerAds API client (httpx-based)
 │       └── server.py         # MCP server, tool definitions & handlers
+├── tests/                    # Checks every tool against the v5 spec, no network
 ├── .env.example              # Environment variable template
 ├── .gitignore
 ├── LICENSE                   # MIT License
@@ -277,10 +299,21 @@ propellerads-mcp/
 |--------|---------|
 | **Authentication** | Bearer token from `PROPELLERADS_API_TOKEN`, never hardcoded |
 | **Read tools** | Only read data from your account |
-| **Write tools** | Create, update, start, stop, clone, whitelist and blacklist change your live account as soon as the client calls them. Keep tool approval switched on in your MCP client |
+| **Write tools** | Create, update, start, stop, clone, bids, targeting, creatives, whitelist and blacklist change your live account as soon as the client calls them. Keep tool approval switched on in your MCP client |
 | **Auto-blacklist** | `dry_run` defaults to `true`, so the first call only previews the zones |
 | **Rate limits** | The server does not throttle or retry. Long loops of calls can hit the PropellerAds API limits |
 | **No data storage** | The server is stateless. Nothing is written to disk |
+
+---
+
+## Tests
+
+```bash
+pip install -e ".[test]"
+pytest
+```
+
+The tests need no token and send nothing to PropellerAds.
 
 ---
 
@@ -308,6 +341,12 @@ I buy paid traffic on Meta, Google, TikTok, Apple Ads, programmatic DSPs and ad 
 [![Website](https://img.shields.io/badge/Website-jannafta.com-000000?style=flat-square&logo=safari&logoColor=white)](https://jannafta.com)
 [![Company](https://img.shields.io/badge/Company-digitalnafta.com-000000?style=flat-square)](https://digitalnafta.com)
 [![GitHub](https://img.shields.io/badge/GitHub-JanNafta-181717?style=flat-square&logo=github)](https://github.com/JanNafta)
+
+---
+
+## Credits
+
+Much of the v5 work in version 1.1 comes from [Boro Vukovic](https://github.com/TheBoroer/propellerads-mcp), who fixed his fork first. His commits are in the history of this repository under his name.
 
 ---
 

@@ -18,6 +18,42 @@ def _unwrap(result: Any) -> Any:
     return result
 
 
+def _stat_rows(result: Any) -> list[dict[str, Any]]:
+    """Return the statistics rows as a flat list.
+
+    The spec documents the body as [{"items": [...], "totals": {...}}], and a plain
+    {"items": [...]} or {"result": [...]} object is accepted too.
+    """
+    result = _unwrap(result)
+    if isinstance(result, dict):
+        return [result]
+    rows: list[dict[str, Any]] = []
+    for entry in result or []:
+        if isinstance(entry, dict) and isinstance(entry.get("items"), list):
+            rows.extend(entry["items"])
+        else:
+            rows.append(entry)
+    return rows
+
+
+# Friendly campaign status names -> v5 numeric enum (GET /adv/campaigns, status[]).
+STATUS_CODES = {
+    "draft": 1, "pending": 2, "rejected": 3, "ready": 4,
+    "active": 6, "paused": 7, "stopped": 8, "completed": 9,
+}
+
+# Friendly ad format names -> v5 enum (GET /adv/campaigns, formats[]).
+FORMAT_CODES = {
+    "push": "classic_push", "classic_push": "classic_push",
+    "in-page-push": "ipp", "in_page_push": "ipp", "ipp": "ipp",
+    "onclick": "onclick", "popunder": "onclick",
+    "survey": "survey", "interactive": "survey", "telegram": "telegram",
+}
+
+CAMPAIGNS_PAGE_SIZE = 1000  # documented maximum
+STATISTICS_PAGE_SIZE = 20000  # documented maximum
+
+
 # Map friendly grouping names to PropellerAds v5 statistics enum tokens.
 # API rejects anything outside VALID_GROUP_BY with "The selected choice is invalid."
 GROUP_BY_MAP = {
@@ -97,8 +133,9 @@ class PropellerAdsClient:
                 "Accept": "application/json",
             },
             timeout=30.0,
-            # Some endpoints (e.g. /rates) 301-redirect to a trailing-slash URL.
-            follow_redirects=True,
+            # The paths below match the spec, trailing slash included, so no redirect
+            # is needed. A write must never be silently re-sent to another URL.
+            follow_redirects=False,
         )
 
     def _request(
@@ -141,17 +178,42 @@ class PropellerAdsClient:
         ad_format: str | None = None,
         name: str | None = None,
     ) -> list[dict[str, Any]]:
-        """List all campaigns with optional filters."""
-        params = {}
-        if status:
-            params["status"] = status
-        if ad_format:
-            params["ad_format"] = ad_format
-        if name:
-            params["name"] = name
+        """List all campaigns with optional filters.
 
-        result = self._request("GET", "/adv/campaigns", params=params or None)
-        return _unwrap(result)
+        Status and format are filtered by the API. The API has no name filter, so the
+        name is matched here. All result pages are read.
+        """
+        params: dict[str, Any] = {"page_size": CAMPAIGNS_PAGE_SIZE}
+        if status:
+            if status not in STATUS_CODES:
+                raise PropellerAdsError(
+                    f"Unknown status '{status}'. Use one of: {', '.join(STATUS_CODES)}."
+                )
+            params["status[]"] = [STATUS_CODES[status]]
+        if ad_format:
+            if ad_format not in FORMAT_CODES:
+                raise PropellerAdsError(
+                    f"Unknown ad format '{ad_format}'. Use one of: {', '.join(FORMAT_CODES)}."
+                )
+            params["formats[]"] = [FORMAT_CODES[ad_format]]
+
+        campaigns: list[dict[str, Any]] = []
+        page = 1
+        while True:
+            result = self._request(
+                "GET", "/adv/campaigns", params={**params, "page": page}
+            )
+            campaigns.extend(_unwrap(result) or [])
+            meta = result.get("meta") if isinstance(result, dict) else None
+            if page >= int((meta or {}).get("total_pages") or 1):
+                break
+            page += 1
+
+        if name:
+            campaigns = [
+                c for c in campaigns if name.lower() in str(c.get("name", "")).lower()
+            ]
+        return campaigns
 
     def get_campaign(self, campaign_id: int) -> dict[str, Any]:
         """Get campaign details by ID."""
@@ -192,14 +254,20 @@ class PropellerAdsClient:
     def clone_campaign(
         self, campaign_id: int, new_name: str | None = None
     ) -> dict[str, Any]:
-        """Clone an existing campaign."""
-        data = {}
-        if new_name:
-            data["name"] = new_name
-        result = self._request(
-            "POST", f"/adv/campaigns/{campaign_id}/clone", json_data=data or None
-        )
-        return _unwrap(result)
+        """Clone a campaign. The copy is saved as a draft.
+
+        The clone endpoint does not accept a name, so a new name is set with a second
+        call on the copy. If only that second call fails, the copy still exists: say so
+        instead of raising, or the caller would clone again.
+        """
+        copy = _unwrap(self._request("POST", f"/adv/campaigns/{campaign_id}/clone"))
+        if new_name and isinstance(copy, dict) and copy.get("id"):
+            try:
+                self.update_campaign(copy["id"], {"name": new_name})
+                copy = {**copy, "name": new_name}
+            except PropellerAdsError as e:
+                copy = {**copy, "rename_error": f"The copy exists but was not renamed: {e}"}
+        return copy
 
     # ========== Statistics Methods ==========
 
@@ -233,16 +301,15 @@ class PropellerAdsClient:
         if not group_by:
             group_by = ["campaign_id"]
         group_by = _map_group_by(group_by)
-        for i, gb in enumerate(group_by):
-            params[f"group_by[{i}]"] = gb
+        params["group_by[]"] = group_by
+        params["per_page"] = STATISTICS_PAGE_SIZE
 
         if campaign_id:
-            params["campaign_id[]"] = campaign_id
+            params["campaign_id[]"] = [campaign_id]
         if zone_id:
-            params["zone_id[]"] = zone_id
+            params["zone_id[]"] = [zone_id]
 
-        result = self._request("GET", "/adv/statistics", params=params)
-        return _unwrap(result)
+        return _stat_rows(self._request("GET", "/adv/statistics", params=params))
 
     def get_campaign_statistics(
         self,
@@ -263,16 +330,15 @@ class PropellerAdsClient:
         campaign_id: int | None = None,
         date_from: str | None = None,
         date_to: str | None = None,
-        limit: int = 100,
     ) -> list[dict[str, Any]]:
-        """Get statistics grouped by zone."""
-        stats = self.get_statistics(
+        """Get statistics grouped by zone. Every zone is returned: callers must filter
+        or sort before they cut the list, or they lose zones silently."""
+        return self.get_statistics(
             date_from=date_from,
             date_to=date_to,
             group_by=["zone_id"],
             campaign_id=campaign_id,
         )
-        return stats[:limit] if isinstance(stats, list) else []
 
     def get_creative_statistics(
         self,
@@ -290,46 +356,16 @@ class PropellerAdsClient:
 
     # ========== Creative Methods ==========
 
-    def list_creatives(
-        self, campaign_id: int | None = None
-    ) -> list[dict[str, Any]]:
-        """List creatives, optionally filtered by campaign."""
-        params = {}
-        if campaign_id:
-            params["campaign_id"] = campaign_id
-
-        result = self._request("GET", "/adv/creatives", params=params or None)
-        return _unwrap(result)
-
-    def get_creative(self, creative_id: int) -> dict[str, Any]:
-        """Get creative details."""
-        result = self._request("GET", f"/adv/creatives/{creative_id}")
-        return _unwrap(result)
-
-    def create_creative(self, creative_data: dict[str, Any]) -> dict[str, Any]:
-        """Create a new creative."""
-        result = self._request("POST", "/adv/creatives", json_data=creative_data)
-        return _unwrap(result)
-
     def update_creative(
         self, creative_id: int, updates: dict[str, Any]
     ) -> dict[str, Any]:
-        """Update creative."""
+        """Update creative. Spec: PATCH /adv/creatives/{id}."""
         result = self._request(
-            "PUT", f"/adv/creatives/{creative_id}", json_data=updates
+            "PATCH", f"/adv/creatives/{creative_id}", json_data=updates
         )
         return _unwrap(result)
 
     # ========== Targeting Methods ==========
-
-    def get_zones(self, campaign_id: int | None = None) -> list[dict[str, Any]]:
-        """Get zones, optionally for a specific campaign."""
-        params = {}
-        if campaign_id:
-            params["campaign_id"] = campaign_id
-
-        result = self._request("GET", "/adv/zones", params=params or None)
-        return _unwrap(result)
 
     # Zone targeting. Spec endpoints:
     #   whitelist (allowed)  = /adv/campaigns/{id}/targeting/include/zone
@@ -412,7 +448,7 @@ class PropellerAdsClient:
         """Get campaign rate (bid) rows. only_active: 1 = active only, 0 = all."""
         result = self._request(
             "GET",
-            f"/adv/campaigns/{campaign_id}/rates",
+            f"/adv/campaigns/{campaign_id}/rates/",
             params={"only_active": only_active},
         )
         return _unwrap(result)
@@ -421,11 +457,12 @@ class PropellerAdsClient:
         self, campaign_id: int, rates: list[dict[str, Any]]
     ) -> dict[str, Any]:
         """Replace the campaign's rate list. WARNING: PUT closes ALL current rates and
-        installs `rates` in their place. Each rate: {amount: <dollars>, countries: [..]}.
+        installs `rates` in their place. Each rate needs both fields:
+        {amount: <dollars>, countries: [..]}.
         Spec: PUT /adv/campaigns/{id}/rates {rates: [...]}."""
         return self._request(
             "PUT",
-            f"/adv/campaigns/{campaign_id}/rates",
+            f"/adv/campaigns/{campaign_id}/rates/",
             json_data={"rates": rates},
         )
 
@@ -470,7 +507,7 @@ class PropellerAdsClient:
         """Set a new target URL for all of a campaign's materials. NOTE: this sends the
         campaign back through moderation. Spec: PUT /adv/campaigns/{id}/url {url}."""
         return self._request(
-            "PUT", f"/adv/campaigns/{campaign_id}/url", json_data={"url": url}
+            "PUT", f"/adv/campaigns/{campaign_id}/url/", json_data={"url": url}
         )
 
     # ========== Zone groups ==========
@@ -528,7 +565,7 @@ class PropellerAdsClient:
             for metric, rng in filters.items():
                 body[metric] = rng
 
-        return _unwrap(self._request("POST", "/adv/statistics", json_data=body))
+        return _stat_rows(self._request("POST", "/adv/statistics", json_data=body))
 
     # ========== Account Methods ==========
 
@@ -593,8 +630,7 @@ class PropellerAdsClient:
         """Rate rows for a LIST of campaigns. Spec: GET /adv/campaigns/rates/ with the
         required campaign_ids[] query array (the endpoint 400s if it is blank)."""
         params: dict[str, Any] = {"only_active": only_active}
-        for i, cid in enumerate(campaign_ids):
-            params[f"campaign_ids[{i}]"] = cid
+        params["campaign_ids[]"] = campaign_ids
         return _unwrap(self._request("GET", "/adv/campaigns/rates/", params=params))
 
     # ========== Creatives under a campaign ==========
@@ -662,7 +698,7 @@ class PropellerAdsClient:
             )
         )
         if isinstance(data, dict):
-            return [str(z) for z in (data.get("sub_zone") or [])]
+            return [str(z) for z in (data.get("sub_zones") or [])]
         return [str(z) for z in (data or [])]
 
     def add_sub_zones(
@@ -673,21 +709,19 @@ class PropellerAdsClient:
         return self._request(
             "PATCH",
             f"/adv/campaigns/{campaign_id}/targeting/{kind}/sub_zone",
-            json_data={"sub_zone": [str(z) for z in sub_zone_ids]},
+            json_data={"sub_zones": [int(z) for z in sub_zone_ids]},
         )
 
     def set_sub_zone_other(
-        self, campaign_id: int, mode: str, zone_ids: list[int] | None = None
+        self, campaign_id: int, zone_ids: list[int]
     ) -> dict[str, Any]:
-        """Exclude 'Other' subzones. mode = 'ALL' (exclude all globally) or
-        'TARGET_ZONES' (per-zone). Spec: PUT /adv/campaigns/{id}/targeting/sub_zone_other."""
-        payload: dict[str, Any] = {"type": mode, "is_excluded": True}
-        if mode == "TARGET_ZONES":
-            payload["list"] = [int(z) for z in (zone_ids or [])]
+        """Replace the list of zones whose "Other" subzones are excluded. An empty list
+        clears it. Spec: PUT /adv/campaigns/{id}/targeting/sub_zone_other {zones}.
+        To exclude "Other" everywhere, add subzone 0 with add_sub_zones(..., "exclude", [0])."""
         return self._request(
             "PUT",
             f"/adv/campaigns/{campaign_id}/targeting/sub_zone_other",
-            json_data=payload,
+            json_data={"zones": [int(z) for z in zone_ids]},
         )
 
     def close(self):

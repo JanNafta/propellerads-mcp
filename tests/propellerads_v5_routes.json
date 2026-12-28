@@ -1,0 +1,604 @@
+{
+ "read_on": "2026-12-28",
+ "routes": {
+  "DELETE /adv/campaigns/{campaignId}/zone_rates/{zoneId}": {
+   "query": [],
+   "query_required": []
+  },
+  "DELETE /adv/zone-groups/{id}": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /adv/balance": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /adv/balance/details": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /adv/campaigns": {
+   "query": [
+    "formats[]",
+    "id[]",
+    "is_archived",
+    "page",
+    "page_size",
+    "rate_model[]",
+    "status[]"
+   ],
+   "query_required": []
+  },
+  "GET /adv/campaigns/rates/": {
+   "query": [
+    "campaign_ids[]",
+    "only_active",
+    "page",
+    "page_size"
+   ],
+   "query_required": [
+    "campaign_ids[]"
+   ]
+  },
+  "GET /adv/campaigns/{campaignId}": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /adv/campaigns/{campaignId}/rates/": {
+   "query": [
+    "only_active",
+    "page",
+    "page_size"
+   ],
+   "query_required": []
+  },
+  "GET /adv/campaigns/{campaignId}/targeting/exclude/sub_zone": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /adv/campaigns/{campaignId}/targeting/exclude/zone": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /adv/campaigns/{campaignId}/targeting/include/sub_zone": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /adv/campaigns/{campaignId}/targeting/include/zone": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /adv/campaigns/{campaignId}/targeting/sub_zone_other": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /adv/campaigns/{campaignId}/targeting/{type}/": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /adv/campaigns/{campaignId}/zone_rates": {
+   "query": [
+    "only_active",
+    "page",
+    "page_size"
+   ],
+   "query_required": []
+  },
+  "GET /adv/campaigns/{campaignId}/zone_rates/{zoneId}": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /adv/statistics": {
+   "query": [
+    "banner_id[]",
+    "campaign_id[]",
+    "day_from",
+    "day_to",
+    "format",
+    "formats[]",
+    "geo[]",
+    "group_by[]",
+    "is_broker",
+    "order_by",
+    "order_dest",
+    "page",
+    "per_page",
+    "product_id[]",
+    "rate_model_id[]",
+    "status[]",
+    "tz",
+    "zone_id[]"
+   ],
+   "query_required": [
+    "day_from",
+    "day_to",
+    "group_by[]"
+   ]
+  },
+  "GET /adv/zone-groups/": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /adv/zone-groups/{id}": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/countries": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/targeting/audience": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/targeting/browser": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/targeting/city": {
+   "query": [
+    "regionId"
+   ],
+   "query_required": [
+    "regionId"
+   ]
+  },
+  "GET /collections/targeting/connection": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/targeting/device": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/targeting/device_type": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/targeting/language": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/targeting/mobile_isp": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/targeting/os": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/targeting/os_type": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/targeting/os_version": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/targeting/proxy": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/targeting/region": {
+   "query": [
+    "countryId"
+   ],
+   "query_required": [
+    "countryId"
+   ]
+  },
+  "GET /collections/targeting/time_table": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/targeting/traffic_categories": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/targeting/uvc": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/targeting/zone": {
+   "query": [],
+   "query_required": []
+  },
+  "GET /collections/{type}": {
+   "query": [],
+   "query_required": []
+  },
+  "PATCH /adv/campaigns/{campaignId}": {
+   "body": {
+    "capping": "integer",
+    "frequency": "integer",
+    "limit_daily_amount": "number",
+    "limit_total_amount": "number",
+    "name": "string"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "PATCH /adv/campaigns/{campaignId}/targeting/exclude/sub_zone": {
+   "body": {
+    "sub_zones": "array"
+   },
+   "body_required": [
+    "sub_zones"
+   ],
+   "query": [],
+   "query_required": []
+  },
+  "PATCH /adv/campaigns/{campaignId}/targeting/exclude/zone": {
+   "body": {
+    "zone": "array"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "PATCH /adv/campaigns/{campaignId}/targeting/include/sub_zone": {
+   "body": {
+    "sub_zones": "array"
+   },
+   "body_required": [
+    "sub_zones"
+   ],
+   "query": [],
+   "query_required": []
+  },
+  "PATCH /adv/campaigns/{campaignId}/targeting/include/zone": {
+   "body": {
+    "zone": "array"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "PATCH /adv/campaigns/{campaignId}/targeting/sub_zone_other": {
+   "body": {
+    "zones": "array"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "PATCH /adv/campaigns/{campaignId}/targeting/{type}/": {
+   "body": {
+    "operation": "string",
+    "targeting": "array"
+   },
+   "body_required": [
+    "operation",
+    "targeting"
+   ],
+   "query": [],
+   "query_required": []
+  },
+  "PATCH /adv/campaigns/{campaignId}/zone_rates": {
+   "body_array_of": [
+    "amount",
+    "zone_id"
+   ],
+   "query": [],
+   "query_required": []
+  },
+  "PATCH /adv/creatives/{creativeId}": {
+   "body": {
+    "buttons": "array",
+    "capping": "integer",
+    "click_capping": "integer",
+    "click_frequency": "integer",
+    "default_button_disabled": "boolean",
+    "description": "string",
+    "frequency": "integer",
+    "icon": "string",
+    "image": "string",
+    "is_auto": "boolean",
+    "landing_url": "string",
+    "language": "string",
+    "language_mode": "string",
+    "skin": "string",
+    "status": "integer",
+    "template_id": "integer",
+    "title": "string"
+   },
+   "body_required": [
+    "description",
+    "icon",
+    "image",
+    "title"
+   ],
+   "query": [],
+   "query_required": []
+  },
+  "POST /adv/campaigns": {
+   "body": {
+    "allow_zone_update": "boolean",
+    "audience": "object",
+    "campaign_cpa_test": "object",
+    "capping": "integer",
+    "cpa_goal_bid": "number",
+    "cpa_goal_slice_budget": "number",
+    "cpa_goal_status": "boolean",
+    "creatives": "array",
+    "daily_amount": "number",
+    "direction": "string",
+    "evenly_limits_usage": "integer",
+    "expired_at": "string",
+    "frequency": "integer",
+    "is_adblock_buy": "integer",
+    "is_auto_bidding": "integer",
+    "name": "string",
+    "rate_model": "string",
+    "rates": "array",
+    "started_at": "string",
+    "status": "integer",
+    "target_url": "string",
+    "targeting": "object",
+    "timezone": "integer",
+    "total_amount": "number"
+   },
+   "body_required": [
+    "direction",
+    "rate_model",
+    "rates",
+    "started_at",
+    "status",
+    "target_url",
+    "targeting",
+    "timezone"
+   ],
+   "query": [],
+   "query_required": []
+  },
+  "POST /adv/campaigns/{campaignId}/clone": {
+   "body": {
+    "duplicate_optimization_rules": "boolean",
+    "partner_source": "string"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "POST /adv/campaigns/{campaignId}/creatives": {
+   "body": {
+    "creatives": "array"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "POST /adv/campaigns/{campaignId}/creatives/existing": {
+   "body": {
+    "creative_ids": "array"
+   },
+   "body_required": [
+    "creative_ids"
+   ],
+   "query": [],
+   "query_required": []
+  },
+  "POST /adv/statistics": {
+   "body": {
+    "banner_id": "array",
+    "campaign_id": "array",
+    "clicks": "object",
+    "conversions": "object",
+    "conversions2": "object",
+    "conversions3": "object",
+    "cr": "object",
+    "ctr": "object",
+    "day_from": "string",
+    "day_to": "string",
+    "format": "string",
+    "formats": "string",
+    "geo": "array",
+    "group_by": "array",
+    "impressions": "object",
+    "is_broker": "integer",
+    "order_by": "string",
+    "order_dest": "string",
+    "product_id": "array",
+    "rate_model_id": "string",
+    "spent": "object",
+    "status": "integer",
+    "tz": "string",
+    "zone_id": "array"
+   },
+   "body_required": [
+    "day_from",
+    "day_to",
+    "group_by"
+   ],
+   "query": [],
+   "query_required": []
+  },
+  "POST /adv/zone-groups/": {
+   "body": {
+    "campaign_exclude_ids": "array",
+    "campaign_include_ids": "array",
+    "name": "string",
+    "zone_ids": "array"
+   },
+   "body_required": [
+    "name",
+    "zone_ids"
+   ],
+   "query": [],
+   "query_required": []
+  },
+  "POST /inventory-planner/": {
+   "body": {
+    "audience_id": "array",
+    "browser_id": "array",
+    "country_id": "array",
+    "device_id": "array",
+    "direction": "string",
+    "exclude": "array",
+    "language_id": "array",
+    "mobile_isp_id": "array",
+    "os_id": "array",
+    "os_type_id": "array",
+    "os_version_id": "array",
+    "pricing_model": "string",
+    "traffic_categories": "array",
+    "user_activity": "array",
+    "zone_id": "array",
+    "zone_type": "array"
+   },
+   "body_required": [
+    "direction"
+   ],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/campaigns/archive": {
+   "body": {
+    "campaign_ids": "array"
+   },
+   "body_required": [
+    "campaign_ids"
+   ],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/campaigns/play": {
+   "body": {
+    "campaign_ids": "array"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/campaigns/stop": {
+   "body": {
+    "campaign_ids": "array"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/campaigns/{campaignId}/rates/": {
+   "body": {
+    "rates": "array"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/campaigns/{campaignId}/targeting/exclude/sub_zone": {
+   "body": {
+    "sub_zones": "array"
+   },
+   "body_required": [
+    "sub_zones"
+   ],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/campaigns/{campaignId}/targeting/exclude/zone": {
+   "body": {
+    "zone": "array"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/campaigns/{campaignId}/targeting/include/sub_zone": {
+   "body": {
+    "sub_zones": "array"
+   },
+   "body_required": [
+    "sub_zones"
+   ],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/campaigns/{campaignId}/targeting/include/zone": {
+   "body": {
+    "zone": "array"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/campaigns/{campaignId}/targeting/sub_zone_other": {
+   "body": {
+    "zones": "array"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/campaigns/{campaignId}/targeting/{type}/": {
+   "body": {
+    "targeting": "array"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/campaigns/{campaignId}/url/": {
+   "body": {
+    "url": "string"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/campaigns/{campaignId}/zone_rates": {
+   "body_array_of": [
+    "amount",
+    "zone_id"
+   ],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/campaigns/{campaignId}/zone_rates/{zoneId}": {
+   "body": {
+    "amount": "number"
+   },
+   "body_required": [
+    "amount"
+   ],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/creatives/start": {
+   "body": {
+    "creative_ids": "array"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/creatives/stop": {
+   "body": {
+    "creative_ids": "array"
+   },
+   "body_required": [],
+   "query": [],
+   "query_required": []
+  },
+  "PUT /adv/zone-groups/{id}": {
+   "body": {
+    "campaign_exclude_ids": "array",
+    "campaign_include_ids": "array",
+    "name": "string",
+    "zone_ids": "array"
+   },
+   "body_required": [
+    "name",
+    "zone_ids"
+   ],
+   "query": [],
+   "query_required": []
+  }
+ },
+ "source": "https://ssp-api.propellerads.com/v5/docs/adv/specs.yaml"
+}

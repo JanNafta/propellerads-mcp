@@ -45,7 +45,10 @@ def format_percentage(value: float | None) -> str:
 
 
 # PropellerAds campaign status enum (components/schemas/CampaignStatus.yaml)
-CAMPAIGN_STATUS = {1: "draft", 2: "moderation", 3: "rejected", 6: "working", 7: "paused", 8: "stopped"}
+CAMPAIGN_STATUS = {
+    1: "draft", 2: "moderation", 3: "rejected", 4: "ready",
+    6: "working", 7: "paused", 8: "stopped", 9: "completed",
+}
 CAMPAIGN_STATUS_ICON = {1: "📝", 2: "🟡", 3: "⛔", 6: "🟢", 7: "⏸️", 8: "🔴"}
 
 
@@ -77,7 +80,7 @@ def calculate_metrics(stats: dict[str, Any]) -> dict[str, Any]:
     impressions = int(_num(stats.get("impressions", 0)))
     clicks = int(_num(stats.get("clicks", 0)))
     conversions = int(_num(stats.get("conversions", 0)))
-    # Goal 2 = trial-to-paid (PropellerAds StatResponseRow.conversions2)
+    # Second conversion goal (StatResponseRow.conversions2)
     conversions2 = int(_num(stats.get("conversions2", 0)))
     # Spend field is 'spent' in v5 (NOT 'spend'/'cost'); may arrive as a string
     spend = _num(stats.get("spent", stats.get("money", stats.get("spend", stats.get("cost", 0)))))
@@ -119,6 +122,13 @@ FORMAT_RECIPES: dict[str, dict[str, Any]] = {
     "interactive": {"direction": "onclick", "traffic_categories": ["all_survey"]},
     "telegram": {"direction": "telegram_ads"},
 }
+
+# Every hour of the week, in the API's day + hour tokens (Mon00 ... Sun23).
+ALWAYS_ON = [
+    f"{day}{hour:02d}"
+    for day in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    for hour in range(24)
+]
 
 # Targeting dimensions that take a {list, is_excluded} block.
 _LIST_TARGETING = (
@@ -206,8 +216,8 @@ def _build_campaign_payload(args: dict[str, Any]) -> dict[str, Any]:
     # Scalar / special-shaped dimensions.
     if args.get("connection"):
         targeting["connection"] = args["connection"]
-    if args.get("time_table"):
-        targeting["time_table"] = _list_block(args["time_table"])
+    # Required by the spec: every hour of the week unless a schedule is given.
+    targeting["time_table"] = _list_block(args.get("time_table") or ALWAYS_ON)
     if args.get("traffic_categories"):
         tc = args["traffic_categories"]
         targeting["traffic_categories"] = tc if isinstance(tc, list) else [tc]
@@ -235,6 +245,12 @@ def _build_campaign_payload(args: dict[str, Any]) -> dict[str, Any]:
     elif args.get("bid") is not None:
         campaign_data["rates"] = [{"amount": args["bid"], "countries": countries}]
 
+    if not campaign_data.get("rates") or not targeting.get("country"):
+        raise PropellerAdsError(
+            "create_campaign needs countries and a bid: pass `countries` with `bid` or "
+            "`rates` (or `targeting.country` with `rates`)."
+        )
+
     for k in ("daily_amount", "total_amount", "frequency", "capping",
               "expired_at", "allow_zone_update", "cpa_goal_slice_budget"):
         if args.get(k) is not None:
@@ -255,6 +271,26 @@ def _build_campaign_payload(args: dict[str, Any]) -> dict[str, Any]:
     return campaign_data
 
 
+def sum_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Add up the raw statistics rows of a report into a single row."""
+    keys = ("impressions", "clicks", "conversions", "conversions2", "spent", "payout")
+    metrics = [calculate_metrics(r) for r in rows]
+    names = {"spent": "spend", "payout": "revenue"}
+    return {k: sum(m[names.get(k, k)] for m in metrics) for k in keys}
+
+
+def zones_without_results(
+    zones: list[dict[str, Any]], min_spend: float, max_conversions: int
+) -> list[dict[str, Any]]:
+    """Zones that spent at least min_spend with max_conversions or fewer, by spend."""
+    rows = [calculate_metrics(z) for z in zones]
+    rows = [
+        z for z in rows
+        if z["spend"] >= min_spend and z["conversions"] <= max_conversions
+    ]
+    return sorted(rows, key=lambda z: z["spend"], reverse=True)
+
+
 # ========== Tool Definitions ==========
 
 TOOLS = [
@@ -267,12 +303,13 @@ TOOLS = [
             "properties": {
                 "status": {
                     "type": "string",
-                    "description": "Filter by status: active, paused, pending, rejected",
-                    "enum": ["active", "paused", "pending", "rejected"],
+                    "description": "Filter by status",
+                    "enum": ["draft", "pending", "rejected", "ready", "active", "paused", "stopped", "completed"],
                 },
                 "ad_format": {
                     "type": "string",
-                    "description": "Filter by ad format: push, onclick, interstitial, in-page-push",
+                    "description": "Filter by ad format",
+                    "enum": ["push", "in-page-push", "onclick", "survey", "telegram"],
                 },
                 "name": {
                     "type": "string",
@@ -353,7 +390,7 @@ TOOLS = [
                 "user_activity": {
                     "type": "array",
                     "items": {"type": "integer", "enum": [1, 2, 3]},
-                    "description": "1=High, 2=Medium, 3=Low (protocol: High+Medium only)",
+                    "description": "1=High, 2=Medium, 3=Low",
                 },
                 "os_type": {"type": "array", "items": {"type": "string"}, "description": "OS type tokens (e.g. mobile, desktop). See get_targeting_options('os_type')."},
                 "os": {"type": "array", "items": {"type": "string"}, "description": "OS tokens (e.g. ios, android, windows). See get_targeting_options('os')."},
@@ -377,7 +414,7 @@ TOOLS = [
                 "status": {"type": "integer", "enum": [1, 2], "description": "1=draft (default), 2=submit to moderation"},
                 "dry_run": {"type": "boolean", "description": "If true, return the built POST payload without creating the campaign."},
             },
-            "required": ["rate_model", "target_url", "started_at"],
+            "required": ["name", "rate_model", "target_url", "started_at"],
         },
     ),
     Tool(
@@ -433,9 +470,9 @@ TOOLS = [
     Tool(
         name="clone_campaign",
         description=(
-            "Create a copy of an existing campaign via POST /adv/campaigns/{id}/clone. "
-            "NOTE: this /clone path is NOT in the v5 Swagger spec and may 404 on some accounts; "
-            "if it fails, get_campaign_details then rebuild with create_campaign instead."
+            "Create a copy of an existing campaign, with its settings, targeting, rates and "
+            "creatives. The copy is saved as a draft: start it separately. Campaigns created by "
+            "an account manager cannot be cloned."
         ),
         inputSchema={
             "type": "object",
@@ -470,7 +507,7 @@ TOOLS = [
     ),
     Tool(
         name="stop_creatives",
-        description="Stop/pause one or more creatives (banners) by ID while leaving the campaign running. Use to kill a losing creative (30+ clicks, 0 trials) without stopping the whole campaign.",
+        description="Stop/pause one or more creatives (banners) by ID while leaving the campaign running.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -501,7 +538,7 @@ TOOLS = [
     ),
     Tool(
         name="set_campaign_rate",
-        description="Set a campaign's bid. WARNING: this REPLACES all existing rate rows with a single rate (PUT semantics) - existing per-country bids are closed. For CPA Goal campaigns the base bid is the rate; the CPA-goal target is a separate campaign field (cpa_goal_bid via update_campaign). Confirm intent before using on a live campaign.",
+        description="Set a campaign's bid. WARNING: this REPLACES all existing rate rows with a single rate (PUT semantics) - existing per-country bids are closed. The CPA Goal target is a separate field that this API only accepts when a campaign is created. Confirm intent before using on a live campaign.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -510,10 +547,10 @@ TOOLS = [
                 "countries": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Optional ISO alpha-2 lowercase country codes the rate applies to; omit for all",
+                    "description": "ISO alpha-2 country codes the rate applies to (required by the API)",
                 },
             },
-            "required": ["campaign_id", "amount"],
+            "required": ["campaign_id", "amount", "countries"],
         },
     ),
     Tool(
@@ -587,8 +624,8 @@ TOOLS = [
                 "min_clicks": {"type": "integer"},
                 "min_conversions": {"type": "integer"},
                 "max_conversions": {"type": "integer"},
-                "min_spend": {"type": "number", "description": "Minimum spend (dollars)"},
-                "max_spend": {"type": "number", "description": "Maximum spend (dollars)"},
+                "min_spend": {"type": "integer", "description": "Minimum spend, in whole dollars"},
+                "max_spend": {"type": "integer", "description": "Maximum spend, in whole dollars"},
             },
             "required": ["day_from", "day_to"],
         },
@@ -871,7 +908,7 @@ TOOLS = [
     # ===== Creatives (banners) =====
     Tool(
         name="list_creatives",
-        description="List a campaign's creatives (banners). Spec: GET /adv/campaigns/{id}/creatives.",
+        description="List a campaign's creatives (banners), read from the campaign details.",
         inputSchema={
             "type": "object",
             "properties": {"campaign_id": {"type": "integer", "description": "Campaign ID"}},
@@ -907,7 +944,7 @@ TOOLS = [
     ),
     Tool(
         name="update_creative",
-        description="Update a creative. Spec: PUT /adv/creatives/{id}. Pass the fields to change in `updates`.",
+        description="Update a creative. Spec: PATCH /adv/creatives/{id}. Pass the fields to change in `updates`.",
         inputSchema={
             "type": "object",
             "properties": {
@@ -968,15 +1005,14 @@ TOOLS = [
     ),
     Tool(
         name="set_sub_zone_other",
-        description="Exclude 'Other' subzones. mode=ALL excludes all globally; mode=TARGET_ZONES excludes per given zone_ids.",
+        description="Set the zones whose 'Other' subzones are excluded. WARNING: this REPLACES the current list, and an empty list clears it. To exclude 'Other' in every zone, use set_sub_zone_targeting with kind=exclude and sub_zone_ids=[0].",
         inputSchema={
             "type": "object",
             "properties": {
                 "campaign_id": {"type": "integer"},
-                "mode": {"type": "string", "enum": ["ALL", "TARGET_ZONES"]},
-                "zone_ids": {"type": "array", "items": {"type": "integer"}, "description": "Required for TARGET_ZONES"},
+                "zone_ids": {"type": "array", "items": {"type": "integer"}},
             },
-            "required": ["campaign_id", "mode"],
+            "required": ["campaign_id", "zone_ids"],
         },
     ),
     # ===== Misc reads =====
@@ -1086,8 +1122,18 @@ async def handle_tool(
         capping_err = _check_capping(args)
         if capping_err:
             return capping_err
-        campaign_id = args.pop("campaign_id")
-        updates = {k: v for k, v in args.items() if v is not None}
+        campaign_id = args["campaign_id"]
+        allowed = ("name", "frequency", "capping", "limit_daily_amount", "limit_total_amount")
+        rejected = sorted(set(args) - {"campaign_id", *allowed})
+        if rejected:
+            return (
+                f"Nothing was changed. update_campaign does not accept: {', '.join(rejected)}. "
+                f"Accepted fields: {', '.join(allowed)}. Use set_campaign_rate for bids and "
+                "start_campaigns or stop_campaigns for status."
+            )
+        updates = {k: args[k] for k in allowed if args.get(k) is not None}
+        if not updates:
+            return "Nothing to update: pass at least one field to change."
         result = client.update_campaign(campaign_id, updates)
         return f"Campaign {campaign_id} updated successfully!\n\n```json\n{json.dumps(result, indent=2)}\n```"
 
@@ -1130,14 +1176,13 @@ async def handle_tool(
         return "".join(lines)
 
     elif name == "set_campaign_rate":
-        rate: dict[str, Any] = {"amount": args["amount"]}
-        if args.get("countries"):
-            rate["countries"] = args["countries"]
-        result = client.set_campaign_rates(args["campaign_id"], [rate])
+        countries = [c.lower() for c in args["countries"]]
+        result = client.set_campaign_rates(
+            args["campaign_id"], [{"amount": args["amount"], "countries": countries}]
+        )
         return (
             f"Replaced rates for campaign {args['campaign_id']} with "
-            f"{format_currency(_num(args['amount']))} "
-            f"({', '.join(args.get('countries') or ['all countries'])}).\n\n"
+            f"{format_currency(_num(args['amount']))} ({', '.join(countries)}).\n\n"
             f"{json.dumps(result, indent=2)}"
         )
 
@@ -1237,7 +1282,7 @@ async def handle_tool(
                 f"- Clicks: {s.get('clicks', 0):,}\n"
                 f"- CTR: {format_percentage(s.get('ctr'))}\n"
                 f"- Conversions (goal 1): {s.get('conversions', 0):,}\n"
-                f"- Conversions (goal 2 / trial-to-paid): {s.get('conversions2', 0):,}\n"
+                f"- Conversions (goal 2): {s.get('conversions2', 0):,}\n"
                 f"- CVR: {format_percentage(s.get('cvr'))}\n"
                 f"- Spend: {format_currency(s.get('spend', 0))}\n"
                 f"- CPC: {format_currency(s.get('cpc'))}\n"
@@ -1268,7 +1313,7 @@ async def handle_tool(
             f"- Clicks: {metrics.get('clicks', 0):,}\n"
             f"- CTR: {format_percentage(metrics.get('ctr'))}\n"
             f"- Conversions (goal 1): {metrics.get('conversions', 0):,}\n"
-            f"- Conversions (goal 2 / trial-to-paid): {metrics.get('conversions2', 0):,}\n"
+            f"- Conversions (goal 2): {metrics.get('conversions2', 0):,}\n"
             f"- CVR: {format_percentage(metrics.get('cvr'))}\n"
             f"- Spend: {format_currency(metrics.get('spend', 0))}\n"
             f"- CPA: {format_currency(metrics.get('cpa'))}\n"
@@ -1288,8 +1333,9 @@ async def handle_tool(
             campaign_id=args.get("campaign_id"),
         )
 
-        m1 = calculate_metrics(stats1[0] if stats1 else {})
-        m2 = calculate_metrics(stats2[0] if stats2 else {})
+        # The API always groups (by campaign here), so add up every row
+        m1 = calculate_metrics(sum_rows(stats1))
+        m2 = calculate_metrics(sum_rows(stats2))
 
         def change(v1: float, v2: float) -> str:
             if v1 == 0:
@@ -1317,7 +1363,6 @@ async def handle_tool(
             campaign_id=args.get("campaign_id"),
             date_from=args.get("date_from"),
             date_to=args.get("date_to"),
-            limit=args.get("limit", 100),
         )
 
         if not zones:
@@ -1340,7 +1385,7 @@ async def handle_tool(
                 f"{z.get('clicks', 0):,} | "
                 f"{format_percentage(z.get('ctr'))} | "
                 f"{z.get('conversions', 0)} | "
-                f"{format_currency(z.get('spend', z.get('cost', 0)))} | "
+                f"{format_currency(z.get('spend', 0))} | "
                 f"{format_percentage(z.get('roi'))} |\n"
             )
 
@@ -1361,12 +1406,12 @@ async def handle_tool(
         lines = ["# Creative Performance\n\n"]
         for c in enriched:
             lines.append(
-                f"**Creative {c.get('creative_id', 'N/A')}**\n"
+                f"**Creative {c.get('banner_id', 'N/A')}**\n"
                 f"- Impressions: {c.get('impressions', 0):,}\n"
                 f"- Clicks: {c.get('clicks', 0):,}\n"
                 f"- CTR: {format_percentage(c.get('ctr'))}\n"
                 f"- Conversions: {c.get('conversions', 0)}\n"
-                f"- Spend: {format_currency(c.get('spend', c.get('cost', 0)))}\n\n"
+                f"- Spend: {format_currency(c.get('spend', 0))}\n\n"
             )
 
         return "".join(lines)
@@ -1382,17 +1427,10 @@ async def handle_tool(
         min_spend = args.get("min_spend", 10)
         max_conv = args.get("max_conversions", 0)
 
-        underperforming = []
-        for z in zones:
-            spend = z.get("spend", z.get("cost", 0)) or 0
-            conv = z.get("conversions", 0) or 0
-            if spend >= min_spend and conv <= max_conv:
-                underperforming.append(z)
+        underperforming = zones_without_results(zones, min_spend, max_conv)
 
         if not underperforming:
             return f"No underperforming zones found (min spend: ${min_spend}, max conversions: {max_conv})."
-
-        underperforming.sort(key=lambda x: x.get("spend", x.get("cost", 0)) or 0, reverse=True)
 
         lines = [f"# Underperforming Zones (Campaign {args['campaign_id']})\n\n"]
         lines.append(f"Criteria: Spend >= ${min_spend}, Conversions <= {max_conv}\n\n")
@@ -1401,7 +1439,7 @@ async def handle_tool(
 
         total_waste = 0
         for z in underperforming:
-            spend = z.get("spend", z.get("cost", 0)) or 0
+            spend = z["spend"]
             total_waste += spend
             lines.append(
                 f"| {z.get('zone_id')} | "
@@ -1447,7 +1485,7 @@ async def handle_tool(
             lines.append(
                 f"| {z.get('zone_id')} | "
                 f"{z.get('conversions', 0)} | "
-                f"{format_currency(z.get('spend', z.get('cost', 0)))} | "
+                f"{format_currency(z.get('spend', 0))} | "
                 f"{format_currency(z.get('revenue', 0))} | "
                 f"{format_percentage(z.get('roi'))} |\n"
             )
@@ -1492,7 +1530,7 @@ async def handle_tool(
                 f"### {c.get('name')} (ID: {c.get('id')})\n"
                 f"- ROI: {format_percentage(c.get('roi'))}\n"
                 f"- Conversions: {c.get('conversions', 0)}\n"
-                f"- Spend: {format_currency(c.get('spend', c.get('cost', 0)))}\n"
+                f"- Spend: {format_currency(c.get('spend', 0))}\n"
                 f"- Revenue: {format_currency(c.get('revenue', 0))}\n\n"
             )
 
@@ -1518,18 +1556,13 @@ async def handle_tool(
         max_conv = args.get("max_conversions", 0)
         dry_run = args.get("dry_run", True)
 
-        underperforming = []
-        for z in zones:
-            spend = z.get("spend", z.get("cost", 0)) or 0
-            conv = z.get("conversions", 0) or 0
-            if spend >= min_spend and conv <= max_conv:
-                underperforming.append(z)
+        underperforming = zones_without_results(zones, min_spend, max_conv)
 
         if not underperforming:
             return "No underperforming zones found."
 
         zone_ids = [z.get("zone_id") for z in underperforming if z.get("zone_id")]
-        total_spend = sum(z.get("spend", z.get("cost", 0)) or 0 for z in underperforming)
+        total_spend = sum(z["spend"] for z in underperforming)
 
         if dry_run:
             return (
@@ -1607,8 +1640,8 @@ async def handle_tool(
         return f"Added {len(args['sub_zone_ids'])} sub-zones to {args['kind']} on campaign {args['campaign_id']}.\n\n```json\n{json.dumps(result, indent=2)}\n```"
 
     elif name == "set_sub_zone_other":
-        result = client.set_sub_zone_other(args["campaign_id"], args["mode"], args.get("zone_ids"))
-        return f"sub_zone_other ({args['mode']}) set on campaign {args['campaign_id']}.\n\n```json\n{json.dumps(result, indent=2)}\n```"
+        result = client.set_sub_zone_other(args["campaign_id"], args["zone_ids"])
+        return f"'Other' subzone exclusions replaced on campaign {args['campaign_id']}.\n\n```json\n{json.dumps(result, indent=2)}\n```"
 
     # ===== Misc reads =====
     elif name == "get_zone_group":
