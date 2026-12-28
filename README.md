@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow?style=for-the-badge)](https://opensource.org/licenses/MIT)
 [![GitHub Stars](https://img.shields.io/github/stars/JanNafta/propellerads-mcp?style=for-the-badge&logo=github)](https://github.com/JanNafta/propellerads-mcp/stargazers)
 
-Connect **Claude** (or any MCP client) to the **PropellerAds** advertiser API and manage push, onclick and in-page push campaigns in plain English.
+Connect **Claude** (or any MCP client) to the **PropellerAds** advertiser API and manage your campaigns in plain English.
 
 [Quick Start](#quick-start) · [Available Tools](#available-tools) · [Usage Examples](#usage-examples) · [MCP Configuration](#mcp-configuration)
 
@@ -21,7 +21,7 @@ Connect **Claude** (or any MCP client) to the **PropellerAds** advertiser API an
 
 ## What is this?
 
-PropellerAds MCP is a **Model Context Protocol server** that connects AI assistants to the [PropellerAds](https://propellerads.com) SSP API v5. Instead of logging into the dashboard, exporting reports and clicking through zone lists, you ask your assistant and it calls the API for you.
+PropellerAds MCP is a **Model Context Protocol server** that connects AI assistants to the API v5 of [PropellerAds](https://propellerads.com), a performance advertising platform with multiple traffic sources. The server covers the formats the API lists: onclick, push, in-page push, survey and Telegram ads. Instead of logging into the dashboard, exporting reports and clicking through zone lists, you ask your assistant and it calls the API for you.
 
 Pull performance reports, compare two periods, find zones that spend without converting, blacklist them, clone a profitable campaign into new countries. All from one conversation.
 
