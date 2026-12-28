@@ -15,6 +15,8 @@ Connect **Claude** (or any MCP client) to the **PropellerAds** advertiser API an
 
 </div>
 
+> **Known issue (December 2026).** Several calls, including start, stop, edit, zone lists and some statistics parameters, need an update to match the current v5 API and may fail. A fix is in progress. PropellerAds also has an official connector: https://propellerads.com/mcp-connector/
+
 ---
 
 ## What is this?
